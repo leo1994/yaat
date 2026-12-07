@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in yaat didn't work as the README says it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For security problems, don't use this form: see SECURITY.md.
+        You can write in English or Portuguese.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, and what yaat did.
+      placeholder: "I ran `yaat run \"...\"` and ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: folders
+    attributes:
+      label: The task folder
+      description: yaat keeps everything on disk. Paste the relevant `check.md` files, or the tree of `.yaat/tasks/<task>/` (remove anything private).
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: yaat commit or version, Claude Code version (`claude --version`), OS.
+    validations:
+      required: true

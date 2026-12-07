@@ -1,0 +1,16 @@
+yaat
+Copyright (c) 2026 Leonardo Adriano de Souza
+Licensed under the MIT License (see LICENSE).
+
+yaat builds on the ideas of ICM, Interpretable Context Methodology:
+
+- "Interpretable Context Methodology: Folder Structure as Agent Architecture",
+  Van Clief & McDermott, arXiv:2603.16021 — https://arxiv.org/abs/2603.16021
+- icm-architect — https://github.com/RinDig/icm-architect (MIT License)
+
+yaat contains no code copied from icm-architect. If code from it is ever
+included, its MIT copyright and permission notice will be kept with that code.
+
+yaat runs the Claude Code CLI, which is a separate product of Anthropic and
+is not distributed with yaat. yaat is not affiliated with, endorsed by or
+sponsored by Anthropic.

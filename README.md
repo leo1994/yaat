@@ -1,108 +1,134 @@
 # yaat
 
-**Yet Another Agent Tool.** Um time de agentes do Claude Code em que o estado mora em pastas e cada tarefa segue o ICM à risca.
+**Yet Another Agent Tool.** A team of coding agents where all state lives in folders, and every task follows ICM to the letter.
 
-## A ideia
+[Português](README.pt-BR.md) · MIT licensed · status: **pre-alpha** (nothing to install yet; the first release is the skate described below)
 
-Em vez de um orquestrador guardando estado em memória ou num banco, **a estrutura de pastas é a arquitetura**. A base é o ICM, *Interpretable Context Methodology* ([paper](https://arxiv.org/abs/2603.16021), [icm-architect](https://github.com/RinDig/icm-architect), MIT), seguido sem adaptações:
+yaat runs the official Claude Code CLI, one stage at a time, inside a folder structure that is the whole architecture: no orchestrator holding state in memory, no database, no hidden chat between agents. Open the folder and you know exactly where every task stands.
 
-1. **Uma pasta, um trabalho.** Cada etapa de uma tarefa é uma pasta.
-2. **O `AGENTS.md` só aponta.** Ele diz onde fica cada coisa e não guarda conteúdo.
-3. **O número é a ordem.** `01_plan` vem antes de `02_build`, sem outra configuração.
-4. **Cada etapa tem um contrato.** Um `CONTEXT.md` diz o que ela lê (caminhos exatos), o que faz, o que escreve e como é checada.
-5. **Factory vs. product.** As regras que valem sempre (`_shared/`) ficam separadas do que cada tarefa produz. Nenhuma etapa escreve em `_shared/`.
-6. **Toda etapa termina num check.** Um `check.md` com `pass` ou `fail: <motivo>` na primeira linha. Nada segue antes de passar.
-7. **Cada etapa carrega só o que precisa:** o contrato e os inputs dela, uns 8 mil tokens no máximo. Nunca o repo inteiro.
-8. **Texto puro e um lugar só para cada fato.** Um link vale mais do que uma cópia.
-9. **O estado mora no disco.** Uma pessoa abre a pasta e entende em que pé está o trabalho. O processo pode morrer e voltar sem perder nada.
-10. **Trabalho novo é uma cópia de template**, nunca uma página em branco.
+## The idea
 
-### O que isso significa na prática
+Instead of an orchestrator keeping state in memory or a database, **the folder structure is the architecture**. yaat is built on ICM, *Interpretable Context Methodology* ([paper](https://arxiv.org/abs/2603.16021), [icm-architect](https://github.com/RinDig/icm-architect)), followed without adaptations:
 
-- **Agentes não conversam.** A saída de uma etapa (`output/plan.md`) é o input que o contrato da próxima já lista. Toda "conversa" é um arquivo que uma etapa escreveu e a seguinte leu.
-- **Nada volta de etapa sozinho.** Quando um check falha, a tarefa para e espera o Leo. Ele decide rodar a mesma etapa de novo ou voltar para uma anterior, sempre com o motivo da falha como input.
-- **Um robô é um contrato rodando.** "Ana, a planner" é o agente que roda o contrato do `01_plan`, mais a pasta dela em `team/ana/` com o histórico e um `notes.md`. Não é um agente autônomo andando pelo repo.
+1. **One folder, one job.** Each stage of a task is a folder.
+2. **`AGENTS.md` only routes.** It says where things are and holds no content.
+3. **The number is the order.** `01_plan` runs before `02_build`; there is no other configuration.
+4. **Every stage has a contract.** A `CONTEXT.md` says what it reads (exact paths), what it does, what it writes and how it is checked.
+5. **Factory vs. product.** Rules that always apply (`_shared/`) live apart from what each task produces. No stage writes to `_shared/`.
+6. **Every stage ends in a check.** A `check.md` with `pass` or `fail: <reason>` on its first line. Nothing moves on until it passes.
+7. **Each stage loads only what it needs:** its contract and its inputs, about 8,000 tokens at most. Never the whole repo.
+8. **Plain text, one home per fact.** A link beats a copy.
+9. **State lives on disk.** A person can open the folder and see where the work is. The process can die and come back without losing anything.
+10. **New work is a copy of a template**, never a blank page.
 
-## Como escala
+### What that means in practice
 
-O ICM escala em quatro eixos sem mudar de natureza:
+- **Agents don't talk to each other.** A stage's output (`output/plan.md`) is an input the next stage's contract already lists. Every "conversation" is a file one stage wrote and the next one read.
+- **Nothing goes back a stage on its own.** When a check fails, the task stops and waits for a human, who decides to rerun the same stage or go back to an earlier one, always with the failure reason as an input.
+- **A "robot" is a contract being run.** "Ana, the planner" is the agent running the `01_plan` contract, plus her folder in `team/ana/` with her history and a `notes.md`. Not an autonomous agent roaming the repo.
 
-- **O contexto por etapa não cresce com o projeto.** Cada etapa lê sempre uns 8k tokens, tenha o projeto dez arquivos ou dez mil. A escala vem de nunca carregar o que não precisa, não de comprimir um prompt gigante.
-- **Cresce por recursão.** Uma pasta que fica grande ganha o seu próprio `CONTEXT.md` roteador, o mesmo padrão aplicado um nível abaixo. Vários projetos (Hasteia, Prumo…) viram um *Umbrella*: um catálogo sobre vários pipelines, com o `_shared/` comum na raiz.
-- **Volume de tarefas = volume de cópias.** Cada tarefa é uma cópia do molde. Mil pastas de tarefa não pesam, porque o índice delas é gerado por script e nunca editado à mão.
-- **O Leo sai dos checks mecânicos.** Etapa que estabiliza vira comando; check que nunca falha vira script. O Leo fica só nos checks que pedem julgamento.
+## How it scales
 
-**Onde o ICM não escala:** colaboração multi-agente em tempo real, alta concorrência com muitos usuários e ramificação automática no meio do fluxo. O yaat não tenta fazer nada disso.
+ICM scales along four axes without changing its nature:
 
-**Paralelismo (depois do skate):** rodar várias tarefas ao mesmo tempo é rodar várias instâncias independentes do mesmo pipeline, cada uma na sua pasta e no seu git worktree. Dentro de cada tarefa, continua sequencial e ICM puro. Esse é o único papel do yaat além do ICM: disparar e acompanhar instâncias.
+- **Context per stage doesn't grow with the project.** A stage always reads about 8k tokens, whether the project has ten files or ten thousand. Scale comes from never loading what isn't needed, not from compressing a giant prompt.
+- **It grows by recursion.** A folder that gets big gets its own routing `CONTEXT.md`, the same pattern one level down. Several projects become an *Umbrella*: one catalog over several pipelines, with the shared `_shared/` at the root.
+- **More tasks = more copies.** Each task is a copy of the template. A thousand task folders cost nothing, because their index is generated by a script and never edited by hand.
+- **Humans leave the mechanical checks.** A stage that stabilizes becomes a command; a check that never fails becomes a script. People stay only on checks that need judgment.
 
-### Para onde vai
+**Where ICM doesn't scale:** real-time multi-agent collaboration, high-concurrency multi-user serving, and automated branching mid-pipeline. yaat doesn't try to do any of that.
 
-- Funcionários com papel e histórico em `team/<nome>/`.
-- Várias tarefas em paralelo, uma por worktree.
-- Checks mecânicos virando script, para o Leo só decidir o que pede julgamento.
-- Uma interface própria (um escritório isométrico, uma sala por etapa) que só desenha o que está nas pastas.
-- Projeto novo a partir de uma ideia: um parágrafo vira um workspace e as primeiras tarefas.
+**Parallelism (after the skate):** running several tasks at once means running several independent instances of the same pipeline, each in its own folder and its own git worktree. Inside each task it stays sequential and pure ICM. That is yaat's only job beyond ICM: starting and following instances.
 
-## O skate
+### Where it's going
 
-**Uma tarefa, num repo de verdade, do pedido à mudança revisada, parando em cada check.** Só terminal, sem interface.
+- Team members with a role and a history in `team/<name>/`.
+- Several tasks in parallel, one per worktree.
+- Mechanical checks turning into scripts, so people only decide what needs judgment.
+- Its own interface (an isometric office, one room per stage) that only draws what is in the folders.
+- A new project from an idea: one paragraph becomes a workspace and its first tasks.
+
+## The skate
+
+**One task, in a real repo, from request to reviewed change, stopping at every check.** Terminal only, no interface.
 
 ```sh
-yaat run "<o que fazer>"     # cria a tarefa e roda até o primeiro check
-yaat run                     # continua a tarefa aberta de onde parou
-yaat run --from 02_build     # o Leo manda voltar para uma etapa, com o motivo do fail como input
-yaat status                  # o estado de cada tarefa, lido só das pastas
+yaat run "<what to do>"      # creates the task and runs until the first check
+yaat run                     # continues the open task where it stopped
+yaat run --from 02_build     # a human sends it back to a stage, with the fail reason as input
+yaat status                  # the state of every task, read only from the folders
 ```
 
-### Como roda
+### How it runs
 
-1. `yaat run "<pedido>"`, dentro do repo alvo, copia `templates/task/` para `.yaat/tasks/001-<slug>/` e grava o pedido em `request.md`.
-2. Para cada etapa, em ordem, abre **uma** sessão do Claude que lê só o `CONTEXT.md` da etapa e os inputs que ele lista. A sessão escreve em `output/` e deixa o `check.md`.
-3. Em cada check, o yaat mostra a saída e o veredito e espera a resposta no terminal:
-   - `ok`: segue para a próxima etapa;
-   - `fail: <motivo>`: roda a mesma etapa de novo, com o motivo como input;
-   - `stop`: para, e a tarefa fica como está.
-4. Se a revisão falhar, a tarefa para. Voltar para o build é sempre uma decisão do Leo (`yaat run --from 02_build`), com o `fail` da revisão como input. Nada volta sozinho.
-5. Se o processo morrer no meio, `yaat run` recomeça na primeira etapa sem `pass`. Não existe outro estado além das pastas.
+1. `yaat run "<request>"`, inside the target repo, copies `templates/task/` to `.yaat/tasks/001-<slug>/` and writes the request to `request.md`.
+2. For each stage, in order, it opens **one** Claude Code session (`claude -p`) that reads only the stage's `CONTEXT.md` and the inputs it lists. The session writes to `output/` and leaves `check.md`.
+3. At each check, yaat shows the output and the verdict and waits for an answer in the terminal:
+   - `ok`: moves on to the next stage;
+   - `fail: <reason>`: reruns the same stage with the reason as an input;
+   - `stop`: stops, and the task stays as it is.
+4. If the review fails, the task stops. Going back to the build is always a human decision (`yaat run --from 02_build`), with the review's `fail` as an input. Nothing goes back on its own.
+5. If the process dies midway, `yaat run` restarts at the first stage without a `pass`. There is no state other than the folders.
 
-### As etapas
+### The stages
 
 ```
 .yaat/
-├─ AGENTS.md                   onde fica cada coisa; não guarda conteúdo
-├─ _shared/                    regras que valem para toda tarefa (só leitura)
-├─ templates/task/             o molde de toda tarefa nova
+├─ AGENTS.md                   where everything is; holds no content
+├─ _shared/                    rules for every task (read-only)
+├─ templates/task/             the template every new task is copied from
 └─ tasks/001-<slug>/
-   ├─ request.md               o pedido, nas palavras de quem pediu
+   ├─ request.md               the request, in the requester's words
    ├─ 01_plan/
-   │  ├─ CONTEXT.md            lê o pedido e o repo, escreve o plano
+   │  ├─ CONTEXT.md            reads the request and the repo, writes the plan
    │  ├─ output/plan.md
    │  └─ check.md
    ├─ 02_build/
-   │  ├─ CONTEXT.md            lê o plano, muda o código numa branch, roda os testes
+   │  ├─ CONTEXT.md            reads the plan, changes the code on a branch, runs the tests
    │  ├─ output/summary.md
    │  └─ check.md
    └─ 03_review/
-      ├─ CONTEXT.md            lê o plano e o diff, sem ferramentas de editar
+      ├─ CONTEXT.md            reads the plan and the diff, with no editing tools
       ├─ output/review.md
       └─ check.md
 ```
 
-O check do `01_plan` é do Leo. O do `02_build` é um script: os testes do repo passam. O do `03_review` é escrito pelo revisor e confirmado pelo Leo.
+The `01_plan` check belongs to a human. The `02_build` check is a script: the repo's tests pass. The `03_review` check is written by the reviewer and confirmed by a human.
 
-### Pronto quando
+### Done when
 
-- Uma tarefa real, num repo real, rodou do pedido à revisão aprovada.
-- Matar o processo no meio e rodar `yaat run` de novo continua da etapa certa.
-- `yaat status` responde só lendo as pastas.
+- A real task, in a real repo, ran from request to approved review.
+- Killing the process midway and running `yaat run` again continues from the right stage.
+- `yaat status` answers by reading the folders only.
 
-### Fora do skate
+### Not in the skate
 
-Interface, funcionários e papéis, tarefas em paralelo, worktrees, PR automático, GitHub Projects e Linear, templates de time, projeto a partir de uma ideia, medição de tokens.
+Interface, team members and roles, parallel tasks, worktrees, automatic PRs, GitHub Projects and Linear, team templates, new project from an idea, token measurement.
 
-### Regras
+### Time box
 
-- Os agentes usam as permissões do Claude Code de quem roda o yaat. O yaat nunca usa `bypassPermissions`.
-- A etapa de revisão não tem ferramentas de editar arquivos.
-- Caixa de tempo: um fim de semana. Ao final, a pergunta é: rodou uma tarefa real do começo ao fim?
+One weekend. At the end, the question is: did one real task run from start to finish?
+
+## Using Claude
+
+yaat orchestrates the **official, unmodified Claude Code CLI**. Each person signs in with their own Claude account or uses their own API key (or Amazon Bedrock / Google Vertex credentials) in Claude Code itself. yaat never asks for, stores or forwards credentials, and never routes anyone's usage through someone else's account.
+
+yaat is an independent project. It is not affiliated with, endorsed by or sponsored by Anthropic.
+
+## Safety rules
+
+- Agents run with the Claude Code permissions of whoever runs yaat. yaat never uses `bypassPermissions`.
+- The review stage has no file-editing tools.
+- See [SECURITY.md](SECURITY.md) to report a problem.
+
+## This repo is built with yaat
+
+Once the skate works, yaat's own features will be built by yaat, and the `.yaat/` folder will be committed here: every change with its plan, build, review and checks, out in the open.
+
+## Contributing
+
+Ideas, bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE). yaat builds on the ideas of ICM; see [NOTICE](NOTICE).

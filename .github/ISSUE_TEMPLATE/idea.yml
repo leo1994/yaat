@@ -1,0 +1,33 @@
+name: Idea or feature
+description: Suggest something yaat should do.
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or Portuguese.
+        yaat follows ICM to the letter (see the README). If your idea bends one of the rules, say which one and why: that's a welcome discussion.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do that yaat makes hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How you'd like it to work. Which folders or files would it add or change?
+    validations:
+      required: true
+  - type: dropdown
+    id: rules
+    attributes:
+      label: Does it bend an ICM rule?
+      options:
+        - "No"
+        - "Yes (explained above)"
+        - "Not sure"
+    validations:
+      required: true

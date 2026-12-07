@@ -1,0 +1,31 @@
+{
+  "name": "yaat-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A team of coding agents where all state lives in folders. Every task follows ICM to the letter.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "yaat": "bin/yaat.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "defaults"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leo1994/yaat.git"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.0"
+  }
+}

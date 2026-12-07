@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseVerdict } from '../src/check.ts';
-import { buildClaudeArgs } from '../src/claude.ts';
+import { buildClaudeArgs, describeEvent } from '../src/claude.ts';
 import { parseFrontmatter } from '../src/frontmatter.ts';
 import { run, taskStatus } from '../src/runner.ts';
 import { listTasks, slugify } from '../src/workspace.ts';
@@ -34,6 +34,19 @@ describe('verdicts', () => {
     assert.deepEqual(parseVerdict('PASS (Leo)'), { status: 'pass' });
     assert.deepEqual(parseVerdict('fail: tests are red'), { status: 'fail', reason: 'tests are red' });
     assert.equal(parseVerdict('looks good'), null);
+  });
+});
+
+describe('claude events', () => {
+  test('tool calls, refusals and the result become short lines', () => {
+    const tool = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'hm' }, { type: 'tool_use', name: 'Read', input: { file_path: '/repo/src/a.ts' } }] } });
+    assert.equal(describeEvent(tool, '/repo'), '    · Read src/a.ts');
+    const refused = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', is_error: true, content: 'Permission to use Bash has been denied' }] } });
+    assert.match(describeEvent(refused, '/repo')!, /refused/);
+    const result = JSON.stringify({ type: 'result', result: 'Wrote the plan.', num_turns: 4, duration_ms: 61000 });
+    assert.equal(describeEvent(result, '/repo'), 'Wrote the plan.\n    (4 turns, 61s)');
+    assert.equal(describeEvent(JSON.stringify({ type: 'system', subtype: 'init' }), '/repo'), null);
+    assert.equal(describeEvent('plain text', '/repo'), 'plain text');
   });
 });
 
@@ -84,6 +97,8 @@ describe('running a task', () => {
     assert.match(check('02_build'), /^pass\n/);
     assert.match(check('03_review'), /^pass\n[\s\S]*confirmed by Tester/);
     assert.match(io.text(), /Done: every check in 001-add-hello-txt passed/);
+    assert.match(io.text(), /    · Read .yaat\/tasks\/001-add-hello-txt\/01_plan\/CONTEXT.md/);
+    assert.match(io.text(), /fake claude: 01_plan done\n    \(3 turns, 4s\)/);
     const calls = fakeCalls(log);
     assert.deepEqual(calls.map((c) => c.stage), ['01_plan', '02_build', '03_review']);
     for (const c of calls) {

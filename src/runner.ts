@@ -190,7 +190,7 @@ async function runSession(root: string, stage: Stage, contract: Contract, io: IO
   const prompt = stagePrompt(stage.rel, existsSync(join(stage.dir, 'feedback.md')));
   const args = buildClaudeArgs({ prompt, allow: contract.allow, deny: contract.deny });
   io.log(`▸ ${stage.name}: running Claude Code…`);
-  return runClaude(root, args, deps.claudeBin);
+  return runClaude(root, args, deps.claudeBin, io.log);
 }
 
 function showOutput(stage: Stage, io: IO): void {

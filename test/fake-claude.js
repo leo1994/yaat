@@ -45,4 +45,12 @@ if (name === '01_plan') {
   const verdict = process.env.FAKE_REVIEW === 'fail' && !fixed ? 'fail: hello.txt is not polite enough' : 'pass';
   writeFileSync(join(out, 'review.md'), `${verdict}\n\n- looked at hello.txt\n`);
 }
-console.log(`fake claude: ${name} done`);
+if (args.includes('stream-json')) {
+  // Same shape as Claude Code's stream-json events.
+  const emit = (e) => console.log(JSON.stringify(e));
+  emit({ type: 'system', subtype: 'init' });
+  emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: join(process.cwd(), stage, 'CONTEXT.md') } }] } });
+  emit({ type: 'result', subtype: 'success', is_error: false, num_turns: 3, duration_ms: 4200, result: `fake claude: ${name} done` });
+} else {
+  console.log(`fake claude: ${name} done`);
+}

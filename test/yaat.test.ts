@@ -109,6 +109,7 @@ describe('running a task', () => {
     const plan = calls[0].args;
     assert.ok(plan.includes('Edit(.yaat/tasks/001-add-hello-txt/01_plan/output/**)'), 'the plan may only write its own output');
     assert.ok(calls[1].args.includes('Bash(node check.js *)'), 'the build may run the project tests');
+    assert.ok(!calls[2].args.includes('Bash(node check.js *)'), 'the review reads the build check instead of running the tests again');
     assert.equal(execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), 'yaat/001-add-hello-txt');
   });
 

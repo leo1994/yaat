@@ -110,7 +110,7 @@ yaat status                  # every task, its checks and where the time went, r
    │  ├─ output/summary.md
    │  └─ check.md
    └─ 03_review/
-      ├─ CONTEXT.md            reads the plan and the diff; can't change code, only write its review
+      ├─ CONTEXT.md            reads the plan, the diff, the build's check and the screenshots; changes nothing, reruns nothing
       ├─ output/review.md
       └─ check.md
 ```

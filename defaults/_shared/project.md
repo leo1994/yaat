@@ -9,6 +9,12 @@ Rules every stage of every task follows in this repo. Agents read this file; the
 
 - Run the tests with `{{TEST_COMMAND}}` (the `test_command` above). The build check runs exactly this command.
 
+## Evidence
+
+Where the tests leave screenshots or reports, so the review can look at the result and not only at the code. The review reads only what concerns the change.
+
+- (none yet: list folders here, e.g. `tests/screenshots/`)
+
 ## Rules
 
 - Change only what the plan asks for. No drive-by refactors.

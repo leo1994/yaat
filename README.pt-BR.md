@@ -110,7 +110,7 @@ yaat status                  # cada tarefa, os checks e para onde foi o tempo, l
    │  ├─ output/summary.md
    │  └─ check.md
    └─ 03_review/
-      ├─ CONTEXT.md            lê o plano e o diff; não mexe no código, só escreve a revisão
+      ├─ CONTEXT.md            lê o plano, o diff, o check do build e as capturas; não mexe nem roda nada
       ├─ output/review.md
       └─ check.md
 ```

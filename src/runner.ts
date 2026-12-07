@@ -1,5 +1,5 @@
 // Runs a task's stages in order. Every decision is read from, and written to, the task folder.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { archive, firstLine, parseVerdict, readCheck, writeCheck, type Verdict } from './check.ts';
@@ -29,6 +29,33 @@ export interface Deps {
   claudeBin: string;
   now(): Date;
   who: string;
+  /** Where the test command's output goes while it runs (the terminal, in the CLI). */
+  stream?: (chunk: string) => void;
+}
+
+/** Runs the project's test command, showing its output live and keeping the last lines for check.md. */
+function runScript(command: string, root: string, deps: Deps): Promise<{ code: number | null; tail: string }> {
+  return new Promise((resolve) => {
+    // CI=1 keeps test runners out of watch mode; no stdin, so nothing can wait on a keypress.
+    const child = spawn(command, { cwd: root, shell: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: process.env.CI ?? '1' } });
+    let buffer = '';
+    const onData = (d: Buffer) => {
+      const s = d.toString();
+      deps.stream?.(s);
+      buffer = (buffer + s).slice(-200_000);
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    const timer = setTimeout(() => child.kill('SIGTERM'), 30 * 60 * 1000);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ code: null, tail: String(err) });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, tail: buffer.trimEnd().split('\n').slice(-80).join('\n') });
+    });
+  });
 }
 
 type Outcome = 'next' | 'again' | 'stop' | 'halt';
@@ -224,10 +251,10 @@ async function checkStage(root: string, task: Task, stage: Stage, contract: Cont
       verdict = { status: 'fail', reason: `the repo is on ${on}, not on ${meta.branch}` };
       details = `The build must leave the repo on ${meta.branch}, with its changes committed there.`;
     } else {
-      io.log(`▸ ${stage.name}: running \`${command}\` on ${meta.branch}…`);
-      const r = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 });
-      const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trimEnd().split('\n').slice(-80).join('\n');
-      verdict = r.status === 0 ? { status: 'pass' } : { status: 'fail', reason: `\`${command}\` failed (exit ${r.status ?? 'timeout'})` };
+      io.log(`▸ ${stage.name}: running \`${command}\` on ${meta.branch} (its output follows)…`);
+      const r = await runScript(command, root, deps);
+      const tail = r.tail;
+      verdict = r.code === 0 ? { status: 'pass' } : { status: 'fail', reason: `\`${command}\` failed (exit ${r.code ?? 'timeout'})` };
       details = `${verdict.status === 'pass' ? `\`${command}\` passed` : 'Output (last lines)'} on ${meta.branch}, ${when}.\n\n\`\`\`\n${tail}\n\`\`\``;
     }
     if (verdict.status === 'pass') {

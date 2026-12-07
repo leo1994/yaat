@@ -24,6 +24,7 @@ const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
 if (name === '01_plan') {
   writeFileSync(join(out, 'plan.md'), `# Plan\n\n1. Add hello.txt\n${feedback ? '\n(revised after feedback)\n' : ''}`);
 } else if (name === '02_build') {
+  if (process.env.FAKE_SLEEP) execFileSync('sleep', [process.env.FAKE_SLEEP]);
   const req = readFileSync(join(stage, '..', 'request.md'), 'utf8');
   const branch = /^branch: (.+)$/m.exec(req)[1];
   const base = /^base: (.+)$/m.exec(req)[1];

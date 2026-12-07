@@ -31,6 +31,42 @@ function who(): string {
 }
 
 function terminalIO(): IO & { close(): void } {
+  if (process.stdin.isTTY) return ttyIO();
+  return pipedIO();
+}
+
+/**
+ * On a terminal, readline puts stdin in raw mode, where Ctrl+C is just a key and never reaches
+ * yaat or the Claude Code session as a signal. So each question gets its own interface, closed
+ * right after the answer, and Ctrl+C during a question stops yaat like it would anywhere else.
+ */
+function ttyIO(): IO & { close(): void } {
+  return {
+    log: (line) => console.log(line),
+    ask: (question) =>
+      new Promise((resolve) => {
+        const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+        let answered = false;
+        rl.on('SIGINT', () => {
+          rl.close();
+          process.stdout.write('\n');
+          process.kill(process.pid, 'SIGINT');
+        });
+        rl.on('close', () => {
+          if (!answered) resolve(null);
+        });
+        rl.question(question, (answer) => {
+          answered = true;
+          rl.close();
+          resolve(answer);
+        });
+      }),
+    close: () => {},
+  };
+}
+
+/** Answers piped in (scripts, tests): one reader for the whole run, so no buffered line is lost. */
+function pipedIO(): IO & { close(): void } {
   let rl: Interface | null = null;
   const lines: string[] = [];
   const waiting: Array<(l: string | null) => void> = [];
@@ -101,6 +137,7 @@ export async function main(argv: string[]): Promise<number> {
         claudeBin: process.env.YAAT_CLAUDE_BIN || 'claude',
         now: () => new Date(),
         who: who(),
+        stream: (chunk) => process.stdout.write(chunk),
       });
     } finally {
       io.close();

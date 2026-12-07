@@ -2,7 +2,7 @@
 
 **Yet Another Agent Tool.** Um time de agentes de código em que o estado mora em pastas e cada tarefa segue o ICM à risca.
 
-[English](README.md) · licença MIT · status: **pré-alfa** (ainda não há o que instalar; a primeira versão é o skate descrito abaixo)
+[English](README.md) · licença MIT · status: **pré-alfa** (o skate abaixo funciona; teste num repo em que você não se importe de experimentar)
 
 O yaat roda o Claude Code oficial, uma etapa de cada vez, dentro de uma estrutura de pastas que é a arquitetura inteira: sem orquestrador guardando estado em memória, sem banco, sem conversa escondida entre agentes. Abra a pasta e você sabe exatamente em que pé está cada tarefa.
 
@@ -48,6 +48,20 @@ O ICM escala em quatro eixos sem mudar de natureza:
 - Uma interface própria (um escritório isométrico, uma sala por etapa) que só desenha o que está nas pastas.
 - Projeto novo a partir de uma ideia: um parágrafo vira um workspace e as primeiras tarefas.
 
+## Como testar
+
+Você precisa de Node 22.18 ou mais novo, git e do [Claude Code](https://code.claude.com) instalado e logado.
+
+```sh
+git clone https://github.com/leo1994/yaat.git
+cd yaat && npm link            # coloca o `yaat` no PATH; não há dependências em runtime
+
+cd ~/seu-projeto               # qualquer repo git
+yaat run "Adicionar um botão de modo escuro na tela de configurações"
+```
+
+A primeira execução cria a `.yaat/` no seu repo. Confira o `.yaat/_shared/project.md`: o `test_command` é o que o check do build roda, e as regras abaixo dele são o que toda etapa segue. O yaat trabalha numa branch própria (`yaat/<tarefa>`) e nunca faz push.
+
 ## O skate
 
 **Uma tarefa, num repo de verdade, do pedido à mudança revisada, parando em cada check.** Só terminal, sem interface.
@@ -88,12 +102,12 @@ yaat status                  # o estado de cada tarefa, lido só das pastas
    │  ├─ output/summary.md
    │  └─ check.md
    └─ 03_review/
-      ├─ CONTEXT.md            lê o plano e o diff, sem ferramentas de editar
+      ├─ CONTEXT.md            lê o plano e o diff; não mexe no código, só escreve a revisão
       ├─ output/review.md
       └─ check.md
 ```
 
-O check do `01_plan` é do Leo. O do `02_build` é um script: os testes do repo passam. O do `03_review` é escrito pelo revisor e confirmado pelo Leo.
+O check do `01_plan` é do Leo. O do `02_build` é um script: os testes do repo passam; se não passarem, o yaat pergunta se é para `retry` (com a falha como input) ou `stop`. O do `03_review` é escrito pelo revisor e confirmado pelo Leo.
 
 ### Pronto quando
 
@@ -117,8 +131,9 @@ O yaat é um projeto independente, sem afiliação, endosso ou patrocínio da An
 
 ## Regras de segurança
 
-- Os agentes usam as permissões do Claude Code de quem roda o yaat. O yaat nunca usa `bypassPermissions`.
-- A etapa de revisão não tem ferramentas de editar arquivos.
+- Toda etapa roda o Claude Code no modo `dontAsk`: o que o contrato não libera (a lista `allow:` no topo de cada `CONTEXT.md`) é recusado, nunca perguntado. O yaat nunca usa `bypassPermissions`.
+- Algumas coisas são recusadas em toda etapa: `git push` e escrever `check.md`, `feedback.md`, `.yaat/_shared/` ou `.yaat/templates/`.
+- O plano só escreve a própria saída; a revisão não mexe no código, só escreve a revisão.
 - Veja o [SECURITY.md](SECURITY.md) para reportar um problema.
 
 ## Este repo é construído com o yaat

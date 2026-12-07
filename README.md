@@ -2,7 +2,7 @@
 
 **Yet Another Agent Tool.** A team of coding agents where all state lives in folders, and every task follows ICM to the letter.
 
-[Português](README.pt-BR.md) · MIT licensed · status: **pre-alpha** (nothing to install yet; the first release is the skate described below)
+[Português](README.pt-BR.md) · MIT licensed · status: **pre-alpha** (the skate below works; try it on a repo you don't mind experimenting on)
 
 yaat runs the official Claude Code CLI, one stage at a time, inside a folder structure that is the whole architecture: no orchestrator holding state in memory, no database, no hidden chat between agents. Open the folder and you know exactly where every task stands.
 
@@ -48,6 +48,20 @@ ICM scales along four axes without changing its nature:
 - Its own interface (an isometric office, one room per stage) that only draws what is in the folders.
 - A new project from an idea: one paragraph becomes a workspace and its first tasks.
 
+## Try it
+
+You need Node 22.18 or newer, git, and [Claude Code](https://code.claude.com) installed and signed in.
+
+```sh
+git clone https://github.com/leo1994/yaat.git
+cd yaat && npm link            # puts `yaat` on your PATH; no runtime dependencies
+
+cd ~/your-project              # any git repo
+yaat run "Add a dark mode toggle to the settings page"
+```
+
+The first run creates `.yaat/` in your repo. Check `.yaat/_shared/project.md`: `test_command` is what the build check runs, and the rules below it are what every stage follows. yaat works on its own branch (`yaat/<task>`) and never pushes.
+
 ## The skate
 
 **One task, in a real repo, from request to reviewed change, stopping at every check.** Terminal only, no interface.
@@ -88,12 +102,12 @@ yaat status                  # the state of every task, read only from the folde
    │  ├─ output/summary.md
    │  └─ check.md
    └─ 03_review/
-      ├─ CONTEXT.md            reads the plan and the diff, with no editing tools
+      ├─ CONTEXT.md            reads the plan and the diff; can't change code, only write its review
       ├─ output/review.md
       └─ check.md
 ```
 
-The `01_plan` check belongs to a human. The `02_build` check is a script: the repo's tests pass. The `03_review` check is written by the reviewer and confirmed by a human.
+The `01_plan` check belongs to a human. The `02_build` check is a script: the repo's tests pass; if they don't, yaat asks whether to `retry` (with the failure as input) or `stop`. The `03_review` check is written by the reviewer and confirmed by a human.
 
 ### Done when
 
@@ -117,8 +131,9 @@ yaat is an independent project. It is not affiliated with, endorsed by or sponso
 
 ## Safety rules
 
-- Agents run with the Claude Code permissions of whoever runs yaat. yaat never uses `bypassPermissions`.
-- The review stage has no file-editing tools.
+- Every stage runs Claude Code in `dontAsk` mode: anything its contract doesn't allow (the `allow:` list at the top of each `CONTEXT.md`) is refused, never asked. yaat never uses `bypassPermissions`.
+- Some things are refused in every stage: `git push`, and writing `check.md`, `feedback.md`, `.yaat/_shared/` or `.yaat/templates/`.
+- The plan may only write its own output; the review can't change code, only write its review.
 - See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## This repo is built with yaat

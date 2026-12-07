@@ -1,0 +1,312 @@
+// Runs a task's stages in order. Every decision is read from, and written to, the task folder.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { archive, firstLine, parseVerdict, readCheck, writeCheck, type Verdict } from './check.ts';
+import { buildClaudeArgs, runClaude, stagePrompt } from './claude.ts';
+import {
+  createTask,
+  currentBranch,
+  ensureInit,
+  hasOutput,
+  listStages,
+  listTasks,
+  readContract,
+  readTaskMeta,
+  readTestCommand,
+  type Contract,
+  type Stage,
+  type Task,
+} from './workspace.ts';
+
+export interface IO {
+  log(line: string): void;
+  /** Returns the answer, or null when there is no one left to answer (end of input). */
+  ask(question: string): Promise<string | null>;
+}
+
+export interface Deps {
+  claudeBin: string;
+  now(): Date;
+  who: string;
+}
+
+type Outcome = 'next' | 'again' | 'stop' | 'halt';
+
+export async function run(root: string, opts: { request?: string; from?: string }, io: IO, deps: Deps): Promise<number> {
+  ensureInit(root, io.log);
+  let task: Task;
+  if (opts.request !== undefined) {
+    if (opts.from) throw new Error('--from sends an existing task back; it does not go with a new request');
+    task = createTask(root, opts.request, deps.now());
+    const meta = readTaskMeta(task);
+    io.log(`Task ${task.name} created. Branch: ${meta.branch} (from ${meta.base}).`);
+  } else {
+    const open = openTask(root);
+    if (!open) {
+      io.log('No open task. Start one with: yaat run "<what to do>"');
+      return 1;
+    }
+    task = open;
+    io.log(`Task ${task.name}.`);
+  }
+  if (opts.from) sendBack(root, task, opts.from, io, deps);
+  return runStages(root, task, io, deps);
+}
+
+export function openTask(root: string): Task | null {
+  const tasks = listTasks(root);
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    if (!isDone(root, tasks[i])) return tasks[i];
+  }
+  return null;
+}
+
+function isDone(root: string, task: Task): boolean {
+  return listStages(root, task).every((s) => readCheck(s.dir).status === 'pass');
+}
+
+function findStage(stages: Stage[], name: string): number {
+  const i = stages.findIndex((s) => s.name === name || s.name.startsWith(`${name}_`) || s.name.slice(0, 2) === name);
+  if (i === -1) throw new Error(`no stage "${name}"; stages are ${stages.map((s) => s.name).join(', ')}`);
+  return i;
+}
+
+/** A person sends the task back to an earlier stage. The latest failure goes along as that stage's feedback. */
+function sendBack(root: string, task: Task, from: string, io: IO, deps: Deps): void {
+  const stages = listStages(root, task);
+  const start = findStage(stages, from);
+  let failed: { stage: Stage; reason: string } | null = null;
+  for (let i = stages.length - 1; i >= start; i--) {
+    const c = readCheck(stages[i].dir);
+    if (c.status === 'fail') {
+      failed = { stage: stages[i], reason: c.reason };
+      break;
+    }
+  }
+  for (let i = start; i < stages.length; i++) {
+    for (const name of ['check.md', 'feedback.md', 'output']) archive(stages[i].dir, name);
+  }
+  const target = stages[start];
+  const lines = [`Sent back to ${target.name} by ${deps.who} on ${deps.now().toISOString()}.`, ''];
+  if (failed) {
+    lines.push(`The ${failed.stage.name} check said:`, '', `> fail: ${failed.reason}`, '');
+    lines.push(`Its full output is now in \`${failed.stage.rel}/history/\` (the newest output-* folder).`);
+  } else {
+    lines.push('No later stage had failed; the person asked for this stage to run again.');
+  }
+  writeFeedback(target, lines.join('\n'));
+  io.log(`Sent back to ${target.name}.`);
+}
+
+function writeFeedback(stage: Stage, body: string): void {
+  archive(stage.dir, 'feedback.md');
+  writeFileSync(join(stage.dir, 'feedback.md'), `# Why this stage runs again\n\n${body.trim()}\n`);
+}
+
+async function runStages(root: string, task: Task, io: IO, deps: Deps): Promise<number> {
+  const stages = listStages(root, task);
+  if (stages.length === 0) throw new Error(`${task.rel} has no stages`);
+  for (let i = 0; i < stages.length; i++) {
+    const stage = stages[i];
+    const contract = readContract(stage);
+    for (;;) {
+      const state = readCheck(stage.dir);
+      if (state.status === 'pass') break;
+      if (state.status === 'fail') {
+        if (contract.check === 'agent') {
+          stoppedHint(io, stage, state.reason, stages[i - 1]);
+          return 0;
+        }
+        // A failed human or script check: run the stage again, with the reason in feedback.md.
+        archive(stage.dir, 'check.md');
+        archive(stage.dir, 'output');
+      }
+      if (!hasOutput(stage)) {
+        const code = await runSession(root, stage, contract, io, deps);
+        if (code !== 0) {
+          archive(stage.dir, 'output');
+          io.log(`Claude Code exited with code ${code} in ${stage.name}; nothing was checked. Run "yaat run" to try this stage again.`);
+          return 1;
+        }
+        if (!hasOutput(stage)) {
+          io.log(`${stage.name} finished without writing anything to ${stage.rel}/output/.`);
+        }
+      }
+      const outcome = await checkStage(root, task, stage, contract, io, deps);
+      if (outcome === 'next') break;
+      if (outcome === 'stop') {
+        io.log(`Stopped at ${stage.name}. Run "yaat run" to continue from here.`);
+        return 0;
+      }
+      if (outcome === 'halt') {
+        const c = readCheck(stage.dir);
+        stoppedHint(io, stage, c.status === 'fail' ? c.reason : 'failed', stages[i - 1]);
+        return 0;
+      }
+      // 'again': loop and run this stage once more.
+    }
+  }
+  const meta = readTaskMeta(task);
+  io.log(`Done: every check in ${task.name} passed. The change is on ${meta.branch}.`);
+  return 0;
+}
+
+function stoppedHint(io: IO, stage: Stage, reason: string, previous: Stage | undefined): void {
+  io.log(`The task stopped at ${stage.name}: fail: ${reason}`);
+  if (previous) io.log(`To send it back, with that reason as input: yaat run --from ${previous.name}`);
+  io.log(`To review it again instead: yaat run --from ${stage.name}`);
+}
+
+async function runSession(root: string, stage: Stage, contract: Contract, io: IO, deps: Deps): Promise<number> {
+  mkdirSync(join(stage.dir, 'output'), { recursive: true });
+  const prompt = stagePrompt(stage.rel, existsSync(join(stage.dir, 'feedback.md')));
+  const args = buildClaudeArgs({ prompt, allow: contract.allow, deny: contract.deny });
+  io.log(`▸ ${stage.name}: running Claude Code…`);
+  return runClaude(root, args, deps.claudeBin);
+}
+
+function showOutput(stage: Stage, io: IO): void {
+  const dir = join(stage.dir, 'output');
+  const files = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.md')).sort() : [];
+  for (const f of files) {
+    const lines = readFileSync(join(dir, f), 'utf8').trimEnd().split('\n');
+    io.log(`\n── ${stage.rel}/output/${f} ${'─'.repeat(8)}`);
+    io.log(lines.slice(0, 120).join('\n'));
+    if (lines.length > 120) io.log(`… (${lines.length - 120} more lines in the file)`);
+  }
+  io.log('');
+}
+
+type Answer = { kind: 'ok' } | { kind: 'fail'; reason: string } | { kind: 'stop' };
+
+async function askVerdict(io: IO): Promise<Answer> {
+  for (;;) {
+    const raw = await io.ask('Your check [ok / fail: <reason> / stop]: ');
+    if (raw === null) return { kind: 'stop' };
+    const a = raw.trim();
+    if (/^(ok|y|yes|pass)$/i.test(a)) return { kind: 'ok' };
+    if (/^(stop|q|quit)$/i.test(a)) return { kind: 'stop' };
+    const m = /^fail\b\s*:?\s*(.*)$/i.exec(a);
+    if (m) {
+      if (m[1].trim() === '') {
+        io.log('Say why, so the next attempt can use it: fail: <reason>');
+        continue;
+      }
+      return { kind: 'fail', reason: m[1].trim() };
+    }
+    io.log('Answer ok, fail: <reason>, or stop.');
+  }
+}
+
+async function checkStage(root: string, task: Task, stage: Stage, contract: Contract, io: IO, deps: Deps): Promise<Outcome> {
+  const when = deps.now().toISOString();
+  if (contract.check === 'human') {
+    showOutput(stage, io);
+    const a = await askVerdict(io);
+    if (a.kind === 'stop') return 'stop';
+    if (a.kind === 'ok') {
+      writeCheck(stage.dir, 'pass', `Approved by ${deps.who} on ${when}.`);
+      return 'next';
+    }
+    writeCheck(stage.dir, `fail: ${a.reason}`, `By ${deps.who} on ${when}.`);
+    writeFeedback(stage, `${deps.who} did not accept the last attempt (${when}):\n\n> ${a.reason}`);
+    return 'again';
+  }
+
+  if (contract.check === 'script') {
+    const meta = readTaskMeta(task);
+    const command = readTestCommand(root);
+    const on = currentBranch(root);
+    let verdict: Verdict;
+    let details: string;
+    if (on !== meta.branch) {
+      verdict = { status: 'fail', reason: `the repo is on ${on}, not on ${meta.branch}` };
+      details = `The build must leave the repo on ${meta.branch}, with its changes committed there.`;
+    } else {
+      io.log(`▸ ${stage.name}: running \`${command}\` on ${meta.branch}…`);
+      const r = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 });
+      const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.trimEnd().split('\n').slice(-80).join('\n');
+      verdict = r.status === 0 ? { status: 'pass' } : { status: 'fail', reason: `\`${command}\` failed (exit ${r.status ?? 'timeout'})` };
+      details = `${verdict.status === 'pass' ? `\`${command}\` passed` : 'Output (last lines)'} on ${meta.branch}, ${when}.\n\n\`\`\`\n${tail}\n\`\`\``;
+    }
+    if (verdict.status === 'pass') {
+      writeCheck(stage.dir, 'pass', details);
+      io.log(`✓ ${stage.name}: \`${command}\` passed.`);
+      return 'next';
+    }
+    writeCheck(stage.dir, `fail: ${verdict.reason}`, details);
+    writeFeedback(stage, `The script check failed (${when}): ${verdict.reason}\n\n${details}`);
+    io.log(`✗ ${stage.name}: ${verdict.reason}\n${details}`);
+    for (;;) {
+      const raw = await io.ask('Run the stage again with this failure as input? [retry / stop]: ');
+      if (raw === null || /^(stop|q|quit)$/i.test(raw.trim())) return 'stop';
+      if (/^(retry|r|ok|y|yes)$/i.test(raw.trim())) return 'again';
+      io.log('Answer retry or stop.');
+    }
+  }
+
+  // agent: the stage's output proposes the verdict on its first line; a person confirms or overrides it.
+  showOutput(stage, io);
+  const proposed = proposedVerdict(stage);
+  const proposedLine = proposed ? (proposed.status === 'pass' ? 'pass' : `fail: ${proposed.reason}`) : null;
+  io.log(proposedLine ? `Proposed verdict: ${proposedLine}` : 'The stage did not start its output with "pass" or "fail: <reason>".');
+  const a = await askVerdict(io);
+  if (a.kind === 'stop') return 'stop';
+  let final: string;
+  if (a.kind === 'ok') {
+    final = proposedLine ?? 'fail: the stage gave no verdict';
+    writeCheck(stage.dir, final, `Proposed by the ${stage.name} stage, confirmed by ${deps.who} on ${when}.`);
+  } else {
+    final = `fail: ${a.reason}`;
+    writeCheck(stage.dir, final, `Set by ${deps.who} on ${when}. The stage had proposed: ${proposedLine ?? '(nothing)'}`);
+  }
+  return final === 'pass' ? 'next' : 'halt';
+}
+
+function proposedVerdict(stage: Stage): Verdict | null {
+  const dir = join(stage.dir, 'output');
+  if (!existsSync(dir)) return null;
+  const files = readdirSync(dir).filter((n) => n.endsWith('.md')).sort((a, b) => (a === 'review.md' ? -1 : b === 'review.md' ? 1 : a.localeCompare(b)));
+  for (const f of files) {
+    const v = parseVerdict(firstLine(readFileSync(join(dir, f), 'utf8')));
+    if (v) return v;
+  }
+  return null;
+}
+
+export interface StageStatus {
+  name: string;
+  state: 'pass' | 'fail' | 'waiting' | 'todo';
+  reason?: string;
+}
+
+export function taskStatus(root: string, task: Task): { stages: StageStatus[]; summary: string } {
+  const stages = listStages(root, task).map((s): StageStatus => {
+    const c = readCheck(s.dir);
+    if (c.status === 'pass') return { name: s.name, state: 'pass' };
+    if (c.status === 'fail') return { name: s.name, state: 'fail', reason: c.reason };
+    return { name: s.name, state: hasOutput(s) ? 'waiting' : 'todo' };
+  });
+  const first = stages.find((s) => s.state !== 'pass');
+  let summary: string;
+  if (!first) summary = 'done';
+  else if (first.state === 'fail') summary = `stopped at ${first.name}: fail: ${first.reason}`;
+  else if (first.state === 'waiting') summary = `waiting for a check at ${first.name}`;
+  else summary = `next: ${first.name}`;
+  return { stages, summary };
+}
+
+export function status(root: string, io: IO): number {
+  const tasks = listTasks(root);
+  if (tasks.length === 0) {
+    io.log('No tasks yet. Start one with: yaat run "<what to do>"');
+    return 0;
+  }
+  const mark = { pass: '✓', fail: '✗', waiting: '…', todo: '·' } as const;
+  for (const task of tasks) {
+    const { stages, summary } = taskStatus(root, task);
+    io.log(`${task.name}  ${stages.map((s) => `${mark[s.state]} ${s.name}`).join('  ')}  — ${summary}`);
+  }
+  return 0;
+}

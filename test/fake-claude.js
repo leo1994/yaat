@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// A stand-in for `claude -p` in tests: it reads the stage from the prompt and writes what the
+// contract asks for, without calling any model. It also records how it was called.
+//
+// FAKE_REVIEW=fail        the review proposes "fail: ..."
+// FAKE_BUILD_PASS_AFTER=n the build only makes the tests pass from its n-th run on
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+const prompt = args[args.indexOf('-p') + 1];
+const stage = /^Stage: (.+)$/m.exec(prompt)[1];
+const name = stage.split('/').pop();
+const out = join(stage, 'output');
+mkdirSync(out, { recursive: true });
+
+const logFile = process.env.FAKE_LOG;
+if (logFile) appendFileSync(logFile, JSON.stringify({ stage: name, args }) + '\n');
+
+const feedback = existsSync(join(stage, 'feedback.md')) ? readFileSync(join(stage, 'feedback.md'), 'utf8') : '';
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+
+if (name === '01_plan') {
+  writeFileSync(join(out, 'plan.md'), `# Plan\n\n1. Add hello.txt\n${feedback ? '\n(revised after feedback)\n' : ''}`);
+} else if (name === '02_build') {
+  const req = readFileSync(join(stage, '..', 'request.md'), 'utf8');
+  const branch = /^branch: (.+)$/m.exec(req)[1];
+  const base = /^base: (.+)$/m.exec(req)[1];
+  const branches = git('branch', '--list', branch);
+  if (branches) git('switch', branch);
+  else git('switch', '-c', branch, base);
+  const countFile = join(stage, '..', '.build-runs');
+  const runs = (existsSync(countFile) ? Number(readFileSync(countFile, 'utf8')) : 0) + 1;
+  writeFileSync(countFile, String(runs));
+  const passAfter = Number(process.env.FAKE_BUILD_PASS_AFTER || 1);
+  writeFileSync('hello.txt', runs >= passAfter ? 'ok\n' : 'broken\n');
+  git('add', 'hello.txt');
+  git('commit', '-q', '--allow-empty', '-m', `yaat build run ${runs}`);
+  writeFileSync(join(out, 'summary.md'), `# Summary\n\nWrote hello.txt (run ${runs}).\n${feedback ? 'Used the feedback.\n' : ''}`);
+} else if (name === '03_review') {
+  const summary = readFileSync(join(stage, '..', '02_build', 'output', 'summary.md'), 'utf8');
+  const fixed = summary.includes('Used the feedback');
+  const verdict = process.env.FAKE_REVIEW === 'fail' && !fixed ? 'fail: hello.txt is not polite enough' : 'pass';
+  writeFileSync(join(out, 'review.md'), `${verdict}\n\n- looked at hello.txt\n`);
+}
+console.log(`fake claude: ${name} done`);

@@ -59,7 +59,7 @@ function runScript(command: string, root: string, deps: Deps): Promise<{ code: n
   });
 }
 
-type Outcome = 'next' | 'again' | 'stop' | 'halt';
+type Outcome = 'next' | 'again' | 'recheck' | 'stop' | 'halt';
 
 export type TimeEvent = 'session' | 'check' | 'you';
 
@@ -185,7 +185,21 @@ async function runStages(root: string, task: Task, io: IO, deps: Deps): Promise<
           stoppedHint(io, stage, state.reason, stages[i - 1]);
           return 0;
         }
-        // A failed human or script check: run the stage again, with the reason in feedback.md.
+        if (contract.check === 'script' && hasOutput(stage)) {
+          // A script check failed earlier and the person stopped: ask again what to do with the stage's work.
+          io.log(`${stage.name} failed its check: ${state.reason}`);
+          const choice = await askScriptChoice(io, stage, deps);
+          if (choice === 'stop') {
+            io.log(`Stopped at ${stage.name}. Run "yaat run" to continue from here.`);
+            return 0;
+          }
+          if (choice === 'recheck') {
+            archive(stage.dir, 'check.md');
+            archive(stage.dir, 'feedback.md');
+            continue;
+          }
+        }
+        // Run the stage again, with the reason in feedback.md.
         archive(stage.dir, 'check.md');
         archive(stage.dir, 'output');
       }
@@ -213,7 +227,15 @@ async function runStages(root: string, task: Task, io: IO, deps: Deps): Promise<
         stoppedHint(io, stage, c.status === 'fail' ? c.reason : 'failed', stages[i - 1]);
         return 0;
       }
-      // 'again': loop and run this stage once more.
+      if (outcome === 'recheck') {
+        // Only the check runs again: the stage's work stays (a flaky test, a fixed environment).
+        archive(stage.dir, 'check.md');
+        archive(stage.dir, 'feedback.md');
+        continue;
+      }
+      // 'again': run this stage once more, with the reason in feedback.md.
+      archive(stage.dir, 'check.md');
+      archive(stage.dir, 'output');
     }
   }
   const meta = readTaskMeta(task);
@@ -245,6 +267,25 @@ function showOutput(stage: Stage, io: IO): void {
     if (lines.length > 120) io.log(`… (${lines.length - 120} more lines in the file)`);
   }
   io.log('');
+}
+
+/** After a failed script check: check again (flaky test), run the stage again with the failure, or stop. */
+async function askScriptChoice(io: IO, stage: Stage, deps: Deps): Promise<'recheck' | 'again' | 'stop'> {
+  io.log('  recheck: run only the check again; the work stays (for a flaky test)');
+  io.log('  retry:   run the stage again, with this failure as its input');
+  io.log('  stop:    leave it as it is');
+  const started = Date.now();
+  try {
+    for (;;) {
+      const raw = await io.ask('Your choice [recheck / retry / stop]: ');
+      if (raw === null || /^(stop|q|quit)$/i.test(raw.trim())) return 'stop';
+      if (/^(recheck|check|c)$/i.test(raw.trim())) return 'recheck';
+      if (/^(retry|r)$/i.test(raw.trim())) return 'again';
+      io.log('Answer recheck, retry or stop.');
+    }
+  } finally {
+    logTime(stage, 'you', Date.now() - started, deps.now());
+  }
 }
 
 type Answer = { kind: 'ok' } | { kind: 'fail'; reason: string } | { kind: 'stop' };
@@ -318,17 +359,7 @@ async function checkStage(root: string, task: Task, stage: Stage, contract: Cont
     writeCheck(stage.dir, `fail: ${verdict.reason}`, details);
     writeFeedback(stage, `The script check failed (${when}): ${verdict.reason}\n\n${details}`);
     io.log(`✗ ${stage.name}: ${verdict.reason}\n${details}`);
-    const waitStarted = Date.now();
-    try {
-      for (;;) {
-        const raw = await io.ask('Run the stage again with this failure as input? [retry / stop]: ');
-        if (raw === null || /^(stop|q|quit)$/i.test(raw.trim())) return 'stop';
-        if (/^(retry|r|ok|y|yes)$/i.test(raw.trim())) return 'again';
-        io.log('Answer retry or stop.');
-      }
-    } finally {
-      logTime(stage, 'you', Date.now() - waitStarted, deps.now());
-    }
+    return askScriptChoice(io, stage, deps);
   }
 
   // agent: the stage's output proposes the verdict on its first line; a person confirms or overrides it.

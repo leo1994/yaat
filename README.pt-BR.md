@@ -140,6 +140,7 @@ O yaat é um projeto independente, sem afiliação, endosso ou patrocínio da An
 ## Regras de segurança
 
 - Toda etapa roda o Claude Code no modo `dontAsk`: o que o contrato não libera (a lista `allow:` no topo de cada `CONTEXT.md`) é recusado, nunca perguntado. O yaat nunca usa `bypassPermissions`.
+- Uma etapa nunca carrega os seus servidores MCP (`--strict-mcp-config`): ela só tem as ferramentas que o contrato libera.
 - Algumas coisas são recusadas em toda etapa: `git push` e escrever `check.md`, `feedback.md`, `.yaat/_shared/` ou `.yaat/templates/`.
 - O plano só escreve a própria saída; a revisão não mexe no código, só escreve a revisão.
 - Veja o [SECURITY.md](SECURITY.md) para reportar um problema.

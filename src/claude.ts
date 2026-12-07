@@ -32,6 +32,8 @@ export function buildClaudeArgs(spec: SessionSpec): string[] {
     '--output-format',
     'stream-json',
     '--verbose',
+    // No MCP servers from the person's own setup: a stage gets only the tools its contract allows.
+    '--strict-mcp-config',
   ];
   if (spec.model) args.push('--model', spec.model);
   if (spec.allow.length > 0) args.push('--allowedTools', ...spec.allow);

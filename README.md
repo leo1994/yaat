@@ -140,6 +140,7 @@ yaat is an independent project. It is not affiliated with, endorsed by or sponso
 ## Safety rules
 
 - Every stage runs Claude Code in `dontAsk` mode: anything its contract doesn't allow (the `allow:` list at the top of each `CONTEXT.md`) is refused, never asked. yaat never uses `bypassPermissions`.
+- A stage never loads your own MCP servers (`--strict-mcp-config`): it has only the tools its contract allows.
 - Some things are refused in every stage: `git push`, and writing `check.md`, `feedback.md`, `.yaat/_shared/` or `.yaat/templates/`.
 - The plan may only write its own output; the review can't change code, only write its review.
 - See [SECURITY.md](SECURITY.md) to report a problem.

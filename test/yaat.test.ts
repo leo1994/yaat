@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +56,7 @@ describe('claude arguments', () => {
     assert.deepEqual(args.slice(0, 2), ['-p', 'x']);
     assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(args.includes('Bash(git push *)'));
+    assert.ok(args.includes('--strict-mcp-config'), 'a stage never loads the person\'s MCP servers');
     assert.ok(args.includes('Edit(**/check.md)'));
     assert.throws(() => buildClaudeArgs({ prompt: 'x', allow: ['--dangerously-skip-permissions'], deny: [] }), /never/);
   });
@@ -142,6 +143,33 @@ describe('running a task', () => {
     assert.deepEqual(fakeCalls(log).map((c) => c.stage), ['01_plan', '02_build', '02_build', '03_review']);
     assert.match(io.text(), /✗ 02_build: `node check.js` failed/);
     assert.match(check('02_build'), /^pass\n/);
+  });
+
+  const flakyTests = () => {
+    // Fails the first time it runs, passes after that: a flaky test.
+    writeFileSync(join(root, 'flaky.js'), "const fs = require('fs');\nconst n = (fs.existsSync('.flaky') ? Number(fs.readFileSync('.flaky', 'utf8')) : 0) + 1;\nfs.writeFileSync('.flaky', String(n));\nprocess.exit(n === 1 ? 1 : 0);\n");
+    const project = join(root, '.yaat', '_shared', 'project.md');
+    writeFileSync(project, readFileSync(project, 'utf8').replace(/^test_command: .*$/m, 'test_command: node flaky.js'));
+  };
+
+  test('recheck runs only the check again: the build is not redone', async () => {
+    flakyTests();
+    const io = scriptedIO(['ok', 'recheck', 'ok']);
+    assert.equal(await run(root, { request: 'Add hello.txt' }, io, deps()), 0);
+    assert.deepEqual(fakeCalls(log).map((c) => c.stage), ['01_plan', '02_build', '03_review']);
+    assert.match(check('02_build'), /^pass\n/);
+    assert.ok(readdirSync(join(stageDir('02_build'), 'history')).some((n) => n.startsWith('check-')), 'the failed check is kept in history');
+    assert.ok(!existsSync(join(stageDir('02_build'), 'feedback.md')), 'no stale feedback left behind');
+  });
+
+  test('after stopping on a failed script check, run asks again instead of redoing the stage', async () => {
+    flakyTests();
+    assert.equal(await run(root, { request: 'Add hello.txt' }, scriptedIO(['ok', 'stop']), deps()), 0);
+    assert.match(check('02_build'), /^fail: `node flaky\.js` failed/);
+    const again = scriptedIO(['recheck', 'ok']);
+    assert.equal(await run(root, {}, again, deps()), 0);
+    assert.match(again.text(), /02_build failed its check/);
+    assert.deepEqual(fakeCalls(log).map((c) => c.stage), ['01_plan', '02_build', '03_review'], 'the build ran once');
   });
 
   test('a failed review stops the task; only --from sends it back', async () => {

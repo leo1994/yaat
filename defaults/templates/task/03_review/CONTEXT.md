@@ -1,5 +1,6 @@
 ---
 check: agent
+model: sonnet
 allow: [Read, Glob, Grep, "Edit({{STAGE_DIR}}/output/**)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash({{TEST_COMMAND}} *)"]
 ---
 # 03_review — review the change without touching it

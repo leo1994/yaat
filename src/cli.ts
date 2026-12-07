@@ -9,10 +9,16 @@ const HELP = `yaat — a team of coding agents where all state lives in folders
 
 Usage:
   yaat run "<what to do>"     create a task and run it until the first check
+  yaat run --express "<...>"  same, from the express template (build and review,
+                              no plan): for small, clear tasks
+  yaat run --template <name> "<...>"
+                              same, from .yaat/templates/<name>/
   yaat run                    continue the open task where it stopped
-  yaat run --from <stage>     send the open task back to a stage (e.g. 02_build);
-                              the latest failure goes along as its input
-  yaat status                 the state of every task, read only from the folders
+  yaat run --from <stage> ["<note>"]
+                              send the open task back to a stage (e.g. 01_plan);
+                              the latest failure and your note go along as its input
+  yaat status                 the state of every task and where its time went,
+                              read only from the folders
   yaat init                   create .yaat/ without starting a task
 
 Every stage runs the official Claude Code CLI (\`claude -p\`) with only the
@@ -116,12 +122,18 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (command === 'run') {
     let from: string | undefined;
+    let template: string | undefined;
     const words: string[] = [];
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i];
       if (a === '--from') {
         from = rest[++i];
         if (!from) throw new Error('--from needs a stage, e.g. --from 02_build');
+      } else if (a === '--express') {
+        template = 'express';
+      } else if (a === '--template') {
+        template = rest[++i];
+        if (!template) throw new Error('--template needs a name, e.g. --template express');
       } else if (a === '--help' || a === '-h') {
         console.log(HELP);
         return 0;
@@ -133,7 +145,11 @@ export async function main(argv: string[]): Promise<number> {
     }
     const io = terminalIO();
     try {
-      return await run(root, { request: words.length > 0 ? words.join(' ') : undefined, from }, io, {
+      const text = words.length > 0 ? words.join(' ') : undefined;
+      if (from && template) throw new Error('--from continues an existing task; --express and --template start a new one');
+      const opts = from ? { from, note: text } : { request: text, template };
+      if (template && !text) throw new Error('a new task needs a request: yaat run --express "<what to do>"');
+      return await run(root, opts, io, {
         claudeBin: process.env.YAAT_CLAUDE_BIN || 'claude',
         now: () => new Date(),
         who: who(),

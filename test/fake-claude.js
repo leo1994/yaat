@@ -6,6 +6,7 @@
 // FAKE_BUILD_PASS_AFTER=n the build only makes the tests pass from its n-th run on
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -21,9 +22,12 @@ if (logFile) appendFileSync(logFile, JSON.stringify({ stage: name, args }) + '\n
 const feedback = existsSync(join(stage, 'feedback.md')) ? readFileSync(join(stage, 'feedback.md'), 'utf8') : '';
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
 
-if (name === '01_plan') {
+const role = name.replace(/^\d{2}_/, '');
+const sibling = (r) => readdirSync(join(stage, '..')).find((n) => n.endsWith(`_${r}`));
+
+if (role === 'plan') {
   writeFileSync(join(out, 'plan.md'), `# Plan\n\n1. Add hello.txt\n${feedback ? '\n(revised after feedback)\n' : ''}`);
-} else if (name === '02_build') {
+} else if (role === 'build') {
   if (process.env.FAKE_SLEEP) execFileSync('sleep', [process.env.FAKE_SLEEP]);
   const req = readFileSync(join(stage, '..', 'request.md'), 'utf8');
   const branch = /^branch: (.+)$/m.exec(req)[1];
@@ -39,8 +43,8 @@ if (name === '01_plan') {
   git('add', 'hello.txt');
   git('commit', '-q', '--allow-empty', '-m', `yaat build run ${runs}`);
   writeFileSync(join(out, 'summary.md'), `# Summary\n\nWrote hello.txt (run ${runs}).\n${feedback ? 'Used the feedback.\n' : ''}`);
-} else if (name === '03_review') {
-  const summary = readFileSync(join(stage, '..', '02_build', 'output', 'summary.md'), 'utf8');
+} else if (role === 'review') {
+  const summary = readFileSync(join(stage, '..', sibling('build'), 'output', 'summary.md'), 'utf8');
   const fixed = summary.includes('Used the feedback');
   const verdict = process.env.FAKE_REVIEW === 'fail' && !fixed ? 'fail: hello.txt is not polite enough' : 'pass';
   writeFileSync(join(out, 'review.md'), `${verdict}\n\n- looked at hello.txt\n`);

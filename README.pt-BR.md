@@ -68,9 +68,11 @@ A primeira execução cria a `.yaat/` no seu repo. Confira o `.yaat/_shared/proj
 
 ```sh
 yaat run "<o que fazer>"     # cria a tarefa e roda até o primeiro check
+yaat run --express "<...>"   # tarefa pequena e clara: só build e revisão, sem plano
 yaat run                     # continua a tarefa aberta de onde parou
-yaat run --from 02_build     # o Leo manda voltar para uma etapa, com o motivo do fail como input
-yaat status                  # o estado de cada tarefa, lido só das pastas
+yaat run --from 01_plan "<recado>"
+                             # o Leo manda voltar para uma etapa; a última falha e o recado vão como input
+yaat status                  # cada tarefa, os checks e para onde foi o tempo, lido só das pastas
 ```
 
 ### Como roda
@@ -83,6 +85,12 @@ yaat status                  # o estado de cada tarefa, lido só das pastas
    - `stop`: para, e a tarefa fica como está.
 4. Se a revisão falhar, a tarefa para. Voltar para o build é sempre uma decisão do Leo (`yaat run --from 02_build`), com o `fail` da revisão como input. Nada volta sozinho.
 5. Se o processo morrer no meio, `yaat run` recomeça na primeira etapa sem `pass`. Não existe outro estado além das pastas.
+
+### Moldes, modelos e tempo
+
+- **Moldes.** Uma tarefa é uma cópia de `.yaat/templates/<nome>/`. O `task` (padrão) tem `01_plan → 02_build → 03_review`; o `express` (`--express`) tem `01_build → 02_review`, para mudanças pequenas e claras o bastante para pular o plano. Para criar o seu, basta criar uma pasta.
+- **Um modelo por etapa.** O contrato pode dizer `model: sonnet` (ou qualquer modelo que o Claude Code aceite) no frontmatter, e a etapa roda nele. Sem isso, usa o padrão do seu Claude Code. Os moldes padrão põem a revisão no `sonnet` e deixam o resto no seu padrão.
+- **Para onde foi o tempo.** Cada etapa guarda um `log.md` em texto puro: quanto durou a sessão do Claude, quanto durou o check e quanto esperou por você. O `yaat status` soma tudo.
 
 ### As etapas
 

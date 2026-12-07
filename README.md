@@ -68,9 +68,11 @@ The first run creates `.yaat/` in your repo. Check `.yaat/_shared/project.md`: `
 
 ```sh
 yaat run "<what to do>"      # creates the task and runs until the first check
+yaat run --express "<...>"   # small, clear task: build and review only, no plan
 yaat run                     # continues the open task where it stopped
-yaat run --from 02_build     # a human sends it back to a stage, with the fail reason as input
-yaat status                  # the state of every task, read only from the folders
+yaat run --from 01_plan "<note>"
+                             # a human sends it back to a stage; the last failure and the note go as input
+yaat status                  # every task, its checks and where the time went, read only from the folders
 ```
 
 ### How it runs
@@ -83,6 +85,12 @@ yaat status                  # the state of every task, read only from the folde
    - `stop`: stops, and the task stays as it is.
 4. If the review fails, the task stops. Going back to the build is always a human decision (`yaat run --from 02_build`), with the review's `fail` as an input. Nothing goes back on its own.
 5. If the process dies midway, `yaat run` restarts at the first stage without a `pass`. There is no state other than the folders.
+
+### Templates, models and time
+
+- **Templates.** A task is a copy of `.yaat/templates/<name>/`. `task` (the default) has `01_plan → 02_build → 03_review`; `express` (`--express`) has `01_build → 02_review`, for changes small and clear enough to skip the plan. Add your own by adding a folder.
+- **A model per stage.** A contract may say `model: sonnet` (or any model Claude Code accepts) in its frontmatter; that stage runs on it. Without it, the stage uses your Claude Code default. The default templates put the review on `sonnet` and leave the rest on your default.
+- **Where the time went.** Each stage keeps a plain-text `log.md`: how long the Claude session took, how long the check took, and how long it waited for you. `yaat status` adds it up.
 
 ### The stages
 

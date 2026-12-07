@@ -28,6 +28,8 @@ export interface Contract {
   check: CheckKind;
   allow: string[];
   deny: string[];
+  /** Optional Claude model for this stage (e.g. sonnet); the person's default when absent. */
+  model?: string;
 }
 
 export interface TaskMeta {
@@ -126,7 +128,8 @@ export function readContract(stage: Stage): Contract {
   if (check !== 'human' && check !== 'script' && check !== 'agent') {
     throw new Error(`${stage.rel}/CONTEXT.md: check must be human, script or agent (got "${check}")`);
   }
-  return { check, allow: getList(data, 'allow'), deny: getList(data, 'deny') };
+  const model = typeof data.model === 'string' && data.model !== '' ? data.model : undefined;
+  return { check, allow: getList(data, 'allow'), deny: getList(data, 'deny'), model };
 }
 
 export function readTaskMeta(task: Task): TaskMeta {
@@ -154,7 +157,18 @@ export function slugify(text: string): string {
   return (lastDash > 10 ? cut.slice(0, lastDash) : cut).replace(/-+$/, '');
 }
 
-export function createTask(root: string, request: string, now: Date): Task {
+/** Copies a template the repo doesn't have yet from yaat's defaults (new templates ship with new versions). */
+export function ensureTemplate(root: string, name: string, log: (s: string) => void): void {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`"${name}" is not a template name`);
+  const dir = join(yaatDir(root), 'templates', name);
+  if (existsSync(dir)) return;
+  const shipped = join(DEFAULTS_DIR, 'templates', name);
+  if (!existsSync(shipped)) throw new Error(`no template "${name}" in .yaat/templates/`);
+  cpSync(shipped, dir, { recursive: true });
+  log(`Added .yaat/templates/${name}/.`);
+}
+
+export function createTask(root: string, request: string, now: Date, templateName = 'task'): Task {
   const text = request.trim();
   if (text === '') throw new Error('the request is empty: yaat run "<what to do>"');
   const tasks = listTasks(root);
@@ -162,10 +176,13 @@ export function createTask(root: string, request: string, now: Date): Task {
   const id = String(next).padStart(3, '0');
   const name = `${id}-${slugify(text)}`;
   const dir = join(yaatDir(root), 'tasks', name);
-  const template = join(yaatDir(root), 'templates', 'task');
-  if (!existsSync(template)) throw new Error('.yaat/templates/task/ is missing');
-  const base = currentBranch(root);
+  const template = join(yaatDir(root), 'templates', templateName);
+  if (!existsSync(template)) throw new Error(`.yaat/templates/${templateName}/ is missing`);
+  let base = currentBranch(root);
   if (base === 'HEAD') throw new Error('the repo is in detached HEAD; check out a branch first');
+  // Still on a finished task's branch: the new task starts from where that one started, not on top of it.
+  const previous = tasks.find((t) => existsSync(join(t.dir, 'request.md')) && readTaskMeta(t).branch === base);
+  if (previous) base = readTaskMeta(previous).base;
   const vars: Record<string, string> = {
     TASK_ID: id,
     TASK_DIR: relPath(root, dir),
@@ -173,6 +190,7 @@ export function createTask(root: string, request: string, now: Date): Task {
     BASE: base,
     TEST_COMMAND: readTestCommand(root),
     CREATED: now.toISOString(),
+    TEMPLATE: templateName,
   };
   copyTemplate(template, dir, dir, root, vars, text);
   return { id, name, dir, rel: relPath(root, dir) };

@@ -16,6 +16,7 @@ export interface SessionSpec {
   prompt: string;
   allow: string[];
   deny: string[];
+  model?: string;
 }
 
 export function buildClaudeArgs(spec: SessionSpec): string[] {
@@ -32,6 +33,7 @@ export function buildClaudeArgs(spec: SessionSpec): string[] {
     'stream-json',
     '--verbose',
   ];
+  if (spec.model) args.push('--model', spec.model);
   if (spec.allow.length > 0) args.push('--allowedTools', ...spec.allow);
   args.push('--disallowedTools', ...deny);
   if (args.some((a) => /bypassPermissions|dangerously-skip-permissions/i.test(a))) {

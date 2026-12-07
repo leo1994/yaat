@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseVerdict } from '../src/check.ts';
 import { buildClaudeArgs, describeEvent } from '../src/claude.ts';
 import { parseFrontmatter } from '../src/frontmatter.ts';
-import { run, taskStatus } from '../src/runner.ts';
+import { formatDuration, run, taskStatus } from '../src/runner.ts';
 import { listTasks, slugify } from '../src/workspace.ts';
 import { deps, fakeCalls, makeRepo, scriptedIO } from './helpers.ts';
 
@@ -163,6 +163,46 @@ describe('running a task', () => {
     assert.match(readFileSync(join(stageDir('02_build'), 'feedback.md'), 'utf8'), /not polite enough/);
     assert.match(check('03_review'), /^pass\n/);
     assert.match(back.text(), /Done/);
+  });
+
+  test('express: build and review, no plan; the review runs on its contract model', async () => {
+    const io = scriptedIO(['ok']);
+    assert.equal(await run(root, { request: 'Fix the typo', template: 'express' }, io, deps()), 0);
+    const calls = fakeCalls(log);
+    assert.deepEqual(calls.map((c) => c.stage), ['01_build', '02_review']);
+    assert.equal(calls[1].args[calls[1].args.indexOf('--model') + 1], 'sonnet');
+    assert.ok(!calls[0].args.includes('--model'), 'no model in the contract: the person keeps their default');
+    assert.match(readFileSync(join(listTasks(root)[0].dir, 'request.md'), 'utf8'), /^template: express$/m);
+    assert.match(io.text(), /Done/);
+  });
+
+  test('--from with a note: the note goes to the stage in feedback.md', async () => {
+    await run(root, { request: 'Add hello.txt' }, scriptedIO(['stop']), deps());
+    assert.equal(await run(root, { from: '01_plan', note: 'ele = the flag, in the daily challenge' }, scriptedIO(['ok', 'ok']), deps()), 0);
+    const feedback = readFileSync(join(stageDir('01_plan'), 'feedback.md'), 'utf8');
+    assert.match(feedback, /Tester says:\n\n> ele = the flag, in the daily challenge/);
+    assert.match(fakeCalls(log)[1].args[1], /feedback\.md before anything else/);
+  });
+
+  test('every stage logs where its time went, and status adds it up', async () => {
+    await run(root, { request: 'Add hello.txt' }, scriptedIO(['ok', 'ok']), deps());
+    const plan = readFileSync(join(stageDir('01_plan'), 'log.md'), 'utf8');
+    assert.match(plan, /^- \S+ session \d+s$/m);
+    assert.match(plan, /^- \S+ you \d+s$/m);
+    assert.match(readFileSync(join(stageDir('02_build'), 'log.md'), 'utf8'), /^- \S+ check \d+s$/m);
+    appendFileSync(join(stageDir('01_plan'), 'log.md'), '- 2026-12-07T12:00:00.000Z session 125s\n');
+    const r = spawnSync(process.execPath, [BIN, 'status'], { cwd: root, encoding: 'utf8' });
+    assert.match(r.stdout, /✓ 01_plan 2m0\ds/);
+    assert.match(r.stdout, /time: \S+ \(Claude 2m0\ds, checks \S+, waiting for you \S+\)/);
+    assert.equal(formatDuration(42), '42s');
+    assert.equal(formatDuration(192), '3m12s');
+    assert.equal(formatDuration(3720), '1h02m');
+  });
+
+  test('a new task started on a finished task branch starts from that task base', async () => {
+    await run(root, { request: 'Add hello.txt' }, scriptedIO(['ok', 'ok']), deps());
+    await run(root, { request: 'Second task' }, scriptedIO(['stop']), deps());
+    assert.match(readFileSync(join(listTasks(root)[1].dir, 'request.md'), 'utf8'), /^base: main$/m);
   });
 
   test('the CLI status reads only the folders', async () => {

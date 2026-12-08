@@ -14,12 +14,15 @@ One job: decide whether the change on `{{BRANCH}}` does what the request asks, a
 | working | `{{TASK_DIR}}/request.md` | what was asked |
 | working | `{{TASK_DIR}}/01_build/output/summary.md` | what the build says it did |
 | working | `{{TASK_DIR}}/01_build/check.md` | the test result, already recorded by yaat |
+| working | `{{TASK_DIR}}/01_build/feedback.md` (only if it exists) | a person's note from sending the build back: it can change what counts as done |
 | working | `git diff {{BASE}}...{{BRANCH}}` | what actually changed |
 | working | `{{STAGE_DIR}}/feedback.md` (only if it exists) | why the last review was not accepted |
 | reference | `.yaat/_shared/project.md` | the rules for this repo, and the "Evidence" section: where the tests leave screenshots or reports |
 | reference | the evidence that section lists, for the screens or modules the diff touches | to see the result, not only the code |
 
 ## Process
+
+A person's note in the build's `feedback.md` is part of the request: where it changes what counts as done (a criterion dropped or added), judge by the note.
 
 1. If the summary starts with `blocked:`, the verdict is `fail:` with its questions.
 2. If `{{TASK_DIR}}/01_build/check.md` does not start with `pass`, the verdict is `fail: the build check did not pass`.
